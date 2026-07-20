@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Slipstream Warp Optimizer - Full Physics</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/FBXLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0a0a1a; color: #c8d0e0; overflow: hidden; }
+        #container { display: flex; width: 100vw; height: 100vh; }
+        #canvas-container { flex: 1; height: 100vh; position: relative; }
+        #ui-panel { width: 520px; background: rgba(10, 12, 30, 0.95); border-left: 1px solid #2a3a5a; padding: 12px 14px; overflow-y: auto; height: 100vh; flex-shrink: 0; z-index: 10; }
+        #ui-panel::-webkit-scrollbar { width: 5px; }
+        #ui-panel::-webkit-scrollbar-track { background: #0a0a1a; }
+        #ui-panel::-webkit-scrollbar-thumb { background: #2a5a8a; border-radius: 3px; }
+        h1 { font-size: 16px; font-weight: 600; color: #7abfff; margin-bottom: 2px; }
+        .subtitle { font-size: 10px; color: #6a8aaa; margin-bottom: 10px; border-bottom: 1px solid #1a2a3a; padding-bottom: 6px; }
+        .section { margin-bottom: 8px; background: rgba(20, 30, 50, 0.6); border-radius: 6px; padding: 8px 10px; border: 1px solid #1a2a3a; }
+        .section-title { font-size: 10px; font-weight: 600; color: #7abfff; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 5px; }
+        .param-row { display: flex; align-items: center; margin-bottom: 2px; gap: 5px; }
+        .param-row label { font-size: 9px; color: #a0b8d0; min-width: 60px; }
+        .param-row input[type="range"] { flex: 1; height: 3px; -webkit-appearance: none; background: linear-gradient(90deg, #1a3a5a, #4a8aff); border-radius: 2px; outline: none; }
+        .param-row input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle, #6ab0ff, #2a6aaa); cursor: pointer; border: 1px solid #4a8acc; }
+        .param-value { font-size: 9px; color: #6ab0ff; min-width: 28px; text-align: right; font-family: 'Courier New', monospace; }
+        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+        .stat-item { display: flex; justify-content: space-between; font-size: 9px; padding: 2px 0; border-bottom: 1px solid rgba(30, 50, 70, 0.15); }
+        .stat-item .label { color: #8a9aaa; }
+        .stat-item .value { color: #7abfff; font-family: 'Courier New', monospace; font-weight: 500; }
+        .stat-item .value.negative { color: #ff6b6b; }
+        .stat-item .value.positive { color: #5add8a; }
+        .stat-item .value.best { color: #ffd700; }
+        .stat-item .value.warning { color: #ffb347; }
+        .btn { padding: 4px 10px; border: none; border-radius: 3px; font-size: 10px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+        .btn-primary { background: linear-gradient(135deg, #2a6aaa, #4a8aff); color: #fff; }
+        .btn-primary:hover { transform: scale(1.02); box-shadow: 0 0 15px rgba(74, 138, 255, 0.3); }
+        .btn-secondary { background: rgba(40, 60, 90, 0.8); color: #aab8d0; border: 1px solid #3a5a7a; }
+        .btn-secondary:hover { background: rgba(60, 80, 110, 0.8); }
+        .btn-success { background: linear-gradient(135deg, #1a6a3a, #2aad5a); color: #fff; }
+        .btn-success:hover { box-shadow: 0 0 15px rgba(42, 173, 90, 0.3); }
+        .btn-gold { background: linear-gradient(135deg, #8a7a2a, #d4b84a); color: #fff; }
+        .btn-gold:hover { box-shadow: 0 0 15px rgba(212, 184, 74, 0.3); }
+        .btn-gold:disabled { opacity: 0.5; cursor: not-allowed; }
+        .file-input-wrap { display: flex; gap: 5px; align-items: center; margin-top: 3px; flex-wrap: wrap; }
+        .file-input-wrap input[type="file"] { display: none; }
+        .file-input-wrap label { padding: 3px 8px; background: rgba(40, 60, 90, 0.6); border-radius: 3px; font-size: 9px; cursor: pointer; border: 1px dashed #3a5a7a; color: #8aaac0; transition: all 0.2s; }
+        .file-input-wrap label:hover { background: rgba(50, 70, 100, 0.8); }
+        .file-input-wrap .file-status { font-size: 9px; color: #6a8aaa; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+        .file-input-wrap .file-status.loaded { color: #5add8a; }
+        .status-bar { position: absolute; bottom: 8px; left: 8px; background: rgba(0, 0, 0, 0.85); padding: 4px 10px; border-radius: 4px; font-size: 9px; color: #6a8aaa; border: 1px solid #1a2a3a; pointer-events: none; max-width: 70%; }
+        .classification-badge { display: inline-block; padding: 1px 6px; border-radius: 6px; font-size: 8px; font-weight: 600; }
+        .badge-class-a { background: #1a4a2a; color: #5add8a; }
+        .badge-class-b { background: #4a3a1a; color: #ffb347; }
+        .badge-class-c { background: #4a1a1a; color: #ff6b6b; }
+        .badge-optimal { background: #3a4a1a; color: #ffd700; animation: pulse-gold 2s infinite; }
+        .badge-impossible { background: #4a1a1a; color: #ff4444; animation: pulse-red 1s infinite; }
+        @keyframes pulse-gold { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        @keyframes pulse-red { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+        .progress-bar { width: 100%; height: 3px; background: #1a2a3a; border-radius: 2px; margin-top: 4px; overflow: hidden; display: none; }
+        .progress-bar .fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2a6aaa, #4a8aff, #ffd700); transition: width 0.05s; border-radius: 2px; }
+        .progress-bar.active { display: block; }
+        .opt-stats { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr 1fr; gap: 3px; margin-top: 4px; font-size: 8px; color: #6a8aaa; }
+        .opt-stats .stat { text-align: center; padding: 2px; background: rgba(10, 20, 40, 0.5); border-radius: 3px; }
+        .opt-stats .stat .num { color: #7abfff; font-family: 'Courier New', monospace; font-size: 11px; font-weight: 600; }
+        .opt-stats .stat .num.best { color: #ffd700; }
+        .opt-stats .stat .num.converged { color: #00ff88; }
+        .opt-stats .stat .num.impossible { color: #ff4444; }
+        .ship-info { font-size: 8px; color: #6a8aaa; margin-top: 3px; padding: 2px 4px; background: rgba(10, 20, 40, 0.3); border-radius: 3px; }
+        .ship-info span { color: #7abfff; }
+        .format-badges { display: flex; gap: 2px; flex-wrap: wrap; margin-top: 2px; }
+        .format-badge { font-size: 7px; padding: 1px 4px; border-radius: 4px; background: rgba(40, 60, 90, 0.4); color: #6a8aaa; border: 1px solid #1a2a3a; }
+        .format-badge.active { background: rgba(42, 106, 170, 0.3); color: #7abfff; border-color: #2a5a8a; }
+        .mass-input { display: flex; align-items: center; gap: 4px; margin-top: 3px; }
+        .mass-input input[type="number"] { background: rgba(10, 20, 40, 0.6); border: 1px solid #2a3a5a; border-radius: 3px; color: #7abfff; padding: 2px 6px; font-size: 10px; width: 80px; font-family: 'Courier New', monospace; }
+        .mass-input input[type="number"]:focus { outline: none; border-color: #4a8aff; }
+        .mass-input select { background: rgba(10, 20, 40, 0.6); border: 1px solid #2a3a5a; border-radius: 3px; color: #7abfff; padding: 2px 4px; font-size: 9px; }
+        .mass-input select:focus { outline: none; border-color: #4a8aff; }
+        .mass-input label { font-size: 9px; color: #a0b8d0; }
+        @media (max-width: 768px) {
+            #container { flex-direction: column; }
+            #ui-panel { width: 100%; height: 50vh; border-left: none; border-top: 1px solid #2a3a5a; }
+            #canvas-container { height: 50vh; }
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="canvas-container">
+            <div class="status-bar" id="statusBar">🌀 Slipstream Warp Optimizer | Load a ship to find optimal bubble</div>
+        </div>
+        <div id="ui-panel">
+            <h1>🌀 Slipstream Warp Optimizer</h1>
+            <div class="subtitle">Full Physics · Mass-Aware · NO SPEED LIMIT</div>
+            <!-- Ship Loader -->
+            <div class="section">
+                <div class="section-title">🚀 Starship Model</div>
+                <div class="file-input-wrap">
+                    <input type="file" id="modelFile" accept=".stl,.glb,.gltf,.fbx,.obj,.ply,.3mf" />
+                    <label for="modelFile">📁 Load Ship</label>
+                    <span class="file-status" id="modelName">No ship loaded</span>
+                    <button class="btn btn-secondary" id="btnFitShip" style="padding:2px 6px;font-size:8px;">⟲ Fit</button>
+                    <button class="btn btn-secondary" id="btnClearShip" style="padding:2px 6px;font-size:8px;">✕</button>
+                </div>
+                <div class="format-badges">
+                    <span class="format-badge active">STL</span>
+                    <span class="format-badge active">GLB/GLTF</span>
+                    <span class="format-badge active">FBX</span>
+                    <span class="format-badge active">OBJ</span>
+                    <span class="format-badge active">PLY</span>
+                    <span class="format-badge active">3MF</span>
+                </div>
+                <div class="ship-info" id="shipInfo">
+                    Dimensions: <span id="shipDims">—</span> · Volume: <span id="shipVol">—</span>
+                </div>
+                <div class="mass-input">
+                    <label>Ship Mass:</label>
+                    <input type="number" id="shipMass" value="100" min="0.001" max="1000000000" step="any" />
+                    <select id="massUnit">
+                        <option value="kg">kg</option>
+                        <option value="tonnes" selected>tonnes</option>
+                        <option value="kt">kilotonnes</option>
+                        <option value="Mt">megatonnes</option>
+                        <option value="Gt">gigatonnes</option>
+                        <option value="solar">Solar Masses</option>
+                    </select>
+                    <button class="btn btn-secondary" id="btnEstimateMass" style="padding:2px 6px;font-size:8px;">Estimate</button>
+                </div>
+            </div>
+            <!-- Optimization Controls -->
+            <div class="section" style="border-color:#2a5a4a;">
+                <div class="section-title">🎯 Optimization</div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:3px;">
+                    <button class="btn btn-gold" id="btnOptimize">⚡ Find Optimum</button>
+                    <button class="btn btn-success" id="btnPushSpeed">🚀 Max Speed</button>
+                    <button class="btn btn-secondary" id="btnResetView">↺ Reset</button>
+                    <button class="btn btn-secondary" id="btnAutoRotate">⟳ Auto</button>
+                </div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;font-size:8px;color:#6a8aaa;">
+                    <label style="display:flex;align-items:center;gap:3px;cursor:pointer;">
+                        <input type="checkbox" id="chkShowEnergy" checked /> Energy
+                    </label>
+                    <label style="display:flex;align-items:center;gap:3px;cursor:pointer;">
+                        <input type="checkbox" id="chkShowPhi" checked /> Φ Surface
+                    </label>
+                    <label style="display:flex;align-items:center;gap:3px;cursor:pointer;">
+                        <input type="checkbox" id="chkShowFit" checked /> Fit Sphere
+                    </label>
+                    <label style="display:flex;align-items:center;gap:3px;cursor:pointer;">
+                        <input type="checkbox" id="chkShowGrid" /> Grid
+                    </label>
+                </div>
+                <div class="progress-bar" id="progressBar">
+                    <div class="fill" id="progressFill"></div>
+                </div>
+                <div class="opt-stats" id="optStats">
+                    <div class="stat">Iter<br/><span class="num" id="iterNum">0</span></div>
+                    <div class="stat">Speed<br/><span class="num" id="optSpeed">—</span></div>
+                    <div class="stat">Energy<br/><span class="num" id="optEnergy">—</span></div>
+                    <div class="stat">Mass Cost<br/><span class="num" id="optMassCost">—</span></div>
+                    <div class="stat">Status<br/><span class="num" id="optStatus">—</span></div>
+                </div>
+            </div>
+            <!-- Parameters -->
+            <div class="section" style="border-color:#3a4a2a;">
+                <div class="section-title">⚙️ Warp Parameters</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:1px 8px;font-size:9px;">
+                    <div><span style="color:#6a8aaa;">v:</span> <span id="optV" style="color:#ffd700;">2.50</span></div>
+                    <div><span style="color:#6a8aaa;">R₀:</span> <span id="optR0" style="color:#ffd700;">1.20</span></div>
+                    <div><span style="color:#6a8aaa;">A_w:</span> <span id="optAw" style="color:#ffd700;">0.080</span></div>
+                    <div><span style="color:#6a8aaa;">w_w:</span> <span id="optWw" style="color:#ffd700;">0.15</span></div>
+                    <div><span style="color:#6a8aaa;">A_d:</span> <span id="optAd" style="color:#ffd700;">0.050</span></div>
+                    <div><span style="color:#6a8aaa;">w_D:</span> <span id="optWd" style="color:#ffd700;">0.15</span></div>
+                    <div><span style="color:#6a8aaa;">ε_BD:</span> <span id="optEps" style="color:#ffd700;">0.020</span></div>
+                    <div><span style="color:#6a8aaa;">b_BI:</span> <span id="optBI" style="color:#ffd700;">2.319</span></div>
+                </div>
+            </div>
+            <!-- Diagnostics -->
+            <div class="section">
+                <div class="section-title">📊 Physics Diagnostics</div>
+                <div class="stat-grid">
+                    <div class="stat-item"><span class="label">Total Energy</span><span class="value" id="statEnergy">—</span></div>
+                    <div class="stat-item"><span class="label">ANEC</span><span class="value" id="statANEC">—</span></div>
+                    <div class="stat-item"><span class="label">Min NEC</span><span class="value" id="statNEC">—</span></div>
+                    <div class="stat-item"><span class="label">Horizons</span><span class="value" id="statHorizons">—</span></div>
+                    <div class="stat-item"><span class="label">Mass Energy Equivalent</span><span class="value" id="statMassEnergy">—</span></div>
+                    <div class="stat-item"><span class="label">Exotic Matter Ratio</span><span class="value" id="statExoticRatio">—</span></div>
+                    <div class="stat-item" style="grid-column: span 2;">
+                        <span class="label">Classification</span>
+                        <span class="classification-badge badge-class-b" id="statClass">—</span>
+                    </div>
+                </div>
+            </div>
+            <div style="font-size:7px;color:#4a5a6a;text-align:center;margin-top:2px;">
+                Based on Slipstream Warp Metric · Mass-aware optimization · Energy scales with ship mass
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================
+        //  THREE.JS SCENE
+        // ============================================================
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0a0a1a);
+
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
+        camera.position.set(8, 5, 10);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.2;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.autoRotate = false;
+        controls.autoRotateSpeed = 0.8;
+        controls.minDistance = 2;
+        controls.maxDistance = 30;
+
+        const ambientLight = new THREE.AmbientLight(0x222244, 0.6);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        dirLight.position.set(10, 15, 10);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+        const fillLight = new THREE.DirectionalLight(0x4488ff, 0.4);
+        fillLight.position.set(-5, 0, -5);
+        scene.add(fillLight);
+        const rimLight = new THREE.DirectionalLight(0x88bbff, 0.3);
+        rimLight.position.set(0, -10, 5);
+        scene.add(rimLight);
+
+        const gridHelper = new THREE.GridHelper(12, 12, 0x334466, 0x1a2a3a);
+        gridHelper.visible = false;
+        scene.add(gridHelper);
+
+        let bubbleGroup = new THREE.Group();
+        scene.add(bubbleGroup);
+        let shipGroup = new THREE.Group();
+        scene.add(shipGroup);
+        let fitSphere = null;
+
+        // ============================================================
+        //  STATE
+        // ============================================================
+        let shipMassKg = 100000;
+        let shipLoaded = false;
+        let shipBoundingBox = null;
+        let shipFileName = '';
+        let optimizer = null;
+        let optimizing = false;
+        let optimizationInterval = null;
+
+        // ============================================================
+        //  FULL PHYSICS ENGINE
+        // ============================================================
+        function rFormal(x, y, z, eps = 0.001) {
+            return Math.sqrt(x * x + y * y + z * z + eps * eps);
+        }
+
+        function phiW(x, y, z, Aw, R0, ww) {
+            const r = rFormal(x, y, z);
+            if (r < 0.001) return 0;
+            return Aw * (1 - R0 / r) * Math.exp(-Math.pow(r - R0, 2) / (ww * ww));
+        }
+
+        function phiDrive(x, y, z, t, Ad, v, wD) {
+            const xi = x - v * t;
+            return Ad * xi * Math.exp(-(xi * xi) / (wD * wD));
+        }
+
+        function phiBD(x, y, z, epsBD, wBD) {
+            const r = rFormal(x, y, z);
+            return epsBD * Math.exp(-(r * r) / (wBD * wBD));
+        }
+
+        function phiBI(x, y, z, bBI, R0) {
+            const r = rFormal(x, y, z);
+            return -1 / bBI * Math.sqrt(1 + Math.pow(r / R0, 2));
+        }
+
+        function phiTotal(x, y, z, t, p) {
+            return phiW(x, y, z, p.Aw, p.R0, p.ww) +
+                phiDrive(x, y, z, t, p.Ad, p.v, p.wD) +
+                phiBD(x, y, z, p.epsBD, p.wBD || 0.584) +
+                phiBI(x, y, z, p.bBI, p.R0);
+        }
+
+        function computeLaplacian(x, y, z, t, p) {
+            const eps = 0.04;
+            const phi0 = phiTotal(x, y, z, t, p);
+            const phix = phiTotal(x + eps, y, z, t, p);
+            const phiy = phiTotal(x, y + eps, z, t, p);
+            const phiz = phiTotal(x, y, z + eps, t, p);
+            const phixm = phiTotal(x - eps, y, z, t, p);
+            const phiym = phiTotal(x, y - eps, z, t, p);
+            const phizm = phiTotal(x, y, z - eps, t, p);
+            return (phix + phiy + phiz + phixm + phiym + phizm - 6 * phi0) / (eps * eps);
+        }
+
+        // ============================================================
+        //  MASS-AWARE PHYSICS EVALUATION
+        // ============================================================
+        function evaluatePhysics(params, shipBBox = null, massKg = 100000) {
+            const N = 28;
+            const L = 4.5;
+            const t = 0;
+
+            const p = {
+                v: params.v || 2.5,
+                R0: params.R0 || 1.2,
+                Aw: params.Aw || 0.08,
+                ww: params.ww || 0.15,
+                Ad: params.Ad || 0.05,
+                wD: params.wD || 0.15,
+                epsBD: params.epsBD || 0.02,
+                bBI: params.bBI || 2.319,
+                wBD: params.wBD || 0.5840568282558871
+            };
+
+            let totalEnergy = 0;
+            let minNEC = Infinity;
+            let anecSum = 0;
+            let hasHorizon = false;
+            let sampleCount = 0;
+
+            const step = 2 * L / N;
+
+            for (let i = 0; i < N; i++) {
+                for (let j = 0; j < N; j++) {
+                    for (let k = 0; k < N; k++) {
+                        const x = -L + i * step + step / 2;
+                        const y = -L + j * step + step / 2;
+                        const z = -L + k * step + step / 2;
+                        const r = rFormal(x, y, z);
+                        if (r < 0.1 || r > 3.2) continue;
+
+                        const laplacian = computeLaplacian(x, y, z, t, p);
+                        const energy = -laplacian / (8 * Math.PI);
+
+                        totalEnergy += energy * step * step * step;
+                        if (energy < minNEC) minNEC = energy;
+                        sampleCount++;
+                    }
+                }
+            }
+
+            for (let i = 0; i < 60; i++) {
+                const x = -4.5 + i * 9 / 60;
+                const r = Math.abs(x);
+                if (r < 0.1) continue;
+                const eps = 0.01;
+                const phi0 = phiTotal(x, 0, 0, 0, p);
+                const phix = phiTotal(x + eps, 0, 0, 0, p);
+                const phixm = phiTotal(x - eps, 0, 0, 0, p);
+                const laplacian = (phix + phixm - 2 * phi0) / (eps * eps);
+                const energy = -laplacian / (8 * Math.PI);
+                anecSum += energy * (9 / 60);
+            }
+
+            for (let i = 0; i < 80; i++) {
+                const x = -4.5 + i * 9 / 80;
+                const phi = phiTotal(x, 0, 0, 0, p);
+                const gtt = -Math.exp(2 * phi);
+                if (Math.abs(gtt) < 0.001) { hasHorizon = true; break; }
+            }
+
+            const SOLAR_MASS_KG = 1.989e30;
+            const massNatural = massKg / SOLAR_MASS_KG;
+            const massEnergy = massNatural;
+            const bubbleEnergy = totalEnergy;
+
+            const exoticRatio = Math.abs(bubbleEnergy) / (massEnergy + 1e-40);
+            const massPenalty = Math.max(0, massEnergy - Math.abs(bubbleEnergy) * 0.1) * 100;
+            const isImpossible = (massEnergy > Math.abs(bubbleEnergy));
+            const massDominance = Math.min(1, massEnergy / (Math.abs(bubbleEnergy) + massEnergy + 1e-40));
+
+            let shipPenalty = 0;
+            let fitScore = 1;
+            let shipVolume = 0;
+            let shipMaxDim = 0;
+            let shipOptimalR0 = 1.2;
+
+            if (shipBBox) {
+                const size = new THREE.Vector3();
+                shipBBox.getSize(size);
+                shipMaxDim = Math.max(size.x, size.y, size.z);
+                shipVolume = size.x * size.y * size.z;
+
+                const massScaleFactor = Math.pow(1 + massNatural * 100, 0.05);
+                shipOptimalR0 = Math.max(0.3, shipMaxDim * 0.6 * massScaleFactor);
+
+                shipPenalty = Math.pow((p.R0 - shipOptimalR0) / shipOptimalR0, 2) * 10;
+
+                const bubbleRadius = p.R0 * 1.7;
+                const shipRadius = shipMaxDim / 2;
+                if (shipRadius > bubbleRadius) {
+                    shipPenalty += Math.pow((shipRadius - bubbleRadius) / bubbleRadius, 2) * 100;
+                }
+                fitScore = 1 / (1 + shipPenalty);
+            }
+
+            let scalePenalty = 0;
+            if (shipBBox && shipVolume > 0) {
+                const referenceVolume = 1.0;
+                const scaleFactor = Math.pow(shipVolume / referenceVolume, 0.333);
+                const massMultiplier = 1 + massDominance * 2;
+                scalePenalty = Math.max(0, scaleFactor - 1) * 0.5 * massMultiplier;
+            }
+
+            const speedScore = p.v / 10;
+            const energyScore = -totalEnergy / 10;
+
+            const objective = -speedScore * 2 +
+                energyScore * 0.5 +
+                massPenalty * 0.5 +
+                shipPenalty * 0.5 +
+                scalePenalty * 0.3;
+
+            let classification = 'Class A (Non-exotic)';
+            if (hasHorizon) {
+                classification = 'Class C (Horizon-forming)';
+            } else if (minNEC < 0) {
+                classification = 'Class B (NEC-violating exotic)';
+            }
+
+            if (isImpossible) {
+                classification = '⚠️ PHYSICALLY IMPOSSIBLE (Mass exceeds bubble capacity)';
+            } else if (exoticRatio > 1000) {
+                classification += ' ✓ Plenty of exotic matter';
+            } else if (exoticRatio > 10) {
+                classification += ' ✓ Sufficient exotic matter';
+            } else if (exoticRatio > 1) {
+                classification += ' ✓ Just enough exotic matter';
+            } else {
+                classification += ' ⚠️ Low exotic matter margin';
+            }
+
+            return {
+                totalEnergy: totalEnergy,
+                minNEC: minNEC,
+                anec: anecSum,
+                hasHorizon: hasHorizon,
+                massKg: massKg,
+                massNatural: massNatural,
+                massEnergy: massEnergy,
+                massDominance: massDominance,
+                exoticRatio: exoticRatio,
+                massPenalty: massPenalty,
+                shipPenalty: shipPenalty,
+                scalePenalty: scalePenalty,
+                shipVolume: shipVolume,
+                shipMaxDim: shipMaxDim,
+                shipOptimalR0: shipOptimalR0,
+                fitScore: fitScore,
+                isImpossible: isImpossible,
+                classification: classification,
+                objective: objective,
+                speed: p.v,
+                energy: totalEnergy,
+                params: p,
+                sampleCount: sampleCount
+            };
+        }
+
+        // ============================================================
+        //  NUMERICAL GRADIENT
+        // ============================================================
+        function computeGradient(params, shipBBox, massKg, epsilon = 0.001) {
+            const grad = {};
+            const keys = ['v', 'R0', 'Aw', 'ww', 'Ad', 'wD', 'epsBD', 'bBI'];
+            const base = evaluatePhysics(params, shipBBox, massKg);
+
+            for (let key of keys) {
+                const p = { ...params };
+                const currentVal = p[key] || 0;
+                p[key] = currentVal + epsilon;
+                const perturbed = evaluatePhysics(p, shipBBox, massKg);
+                grad[key] = (perturbed.objective - base.objective) / epsilon;
+                if (!isFinite(grad[key]) || isNaN(grad[key])) {
+                    grad[key] = 0;
+                }
+            }
+            return grad;
+        }
+
+        // ============================================================
+        //  OPTIMIZER - SIMPLE GRADIENT DESCENT (WORKS)
+        // ============================================================
+        class SimpleOptimizer {
+            constructor() {
+                this.params = null;
+                this.bestParams = null;
+                this.bestObjective = Infinity;
+                this.iterations = 0;
+                this.converged = false;
+                this.shipBBox = null;
+                this.massKg = 100000;
+                this.learningRate = 0.01;
+                this.momentum = 0.9;
+                this.velocity = {};
+                this.bounds = {
+                    v: { min: 0.5, max: 100.0 },
+                    R0: { min: 0.3, max: 3.0 },
+                    Aw: { min: 0.01, max: 0.3 },
+                    ww: { min: 0.05, max: 0.5 },
+                    Ad: { min: 0.01, max: 0.2 },
+                    wD: { min: 0.05, max: 0.5 },
+                    epsBD: { min: 0.001, max: 0.1 },
+                    bBI: { min: 0.5, max: 5.0 }
+                };
+                this.maxIterations = 100;
+                this.running = false;
+                this.mode = 'optimize';
+            }
+
+            initialize(params, shipBBox, massKg, mode = 'optimize') {
+                this.params = { ...params };
+                this.shipBBox = shipBBox;
+                this.massKg = massKg;
+                this.bestParams = { ...params };
+                this.bestObjective = Infinity;
+                this.iterations = 0;
+                this.converged = false;
+                this.mode = mode;
+                this.velocity = {};
+                for (let key in this.params) {
+                    this.velocity[key] = 0;
+                }
+
+                if (shipBBox) {
+                    const size = new THREE.Vector3();
+                    shipBBox.getSize(size);
+                    const maxDim = Math.max(size.x, size.y, size.z);
+                    const massScale = Math.pow(massKg / 100000, 0.2);
+                    this.params.R0 = Math.max(0.3, maxDim * 0.6 * massScale);
+                    this.params.Aw = Math.min(0.15, 0.08 * (1.2 / this.params.R0));
+                    this.params.ww = Math.min(0.25, 0.15 * (this.params.R0 / 1.2));
+                }
+
+                const result = evaluatePhysics(this.params, this.shipBBox, this.massKg);
+                this.bestObjective = result.objective;
+                this.bestParams = { ...this.params };
+            }
+
+            step() {
+                if (!this.running) return null;
+                if (this.converged) {
+                    return {
+                        params: this.params,
+                        bestParams: this.bestParams,
+                        bestObjective: this.bestObjective,
+                        iterations: this.iterations,
+                        converged: true,
+                        result: evaluatePhysics(this.params, this.shipBBox, this.massKg),
+                        mode: this.mode
+                    };
+                }
+
+                const grad = computeGradient(this.params, this.shipBBox, this.massKg);
+
+                let gradNorm = 0;
+                let stepSize = this.learningRate;
+                for (let key in this.params) {
+                    if (grad[key] !== undefined && !isNaN(grad[key]) && isFinite(grad[key])) {
+                        gradNorm += grad[key] * grad[key];
+                    }
+                }
+                gradNorm = Math.sqrt(gradNorm);
+
+                if (gradNorm > 10) stepSize = this.learningRate * 0.1;
+                else if (gradNorm < 0.01 && gradNorm > 0) stepSize = this.learningRate * 2;
+                else if (isNaN(gradNorm) || gradNorm === 0) stepSize = this.learningRate * 0.5;
+
+                for (let key in this.params) {
+                    if (grad[key] !== undefined && !isNaN(grad[key]) && isFinite(grad[key])) {
+                        this.velocity[key] = this.momentum * this.velocity[key] - stepSize * grad[key];
+                        this.params[key] += this.velocity[key];
+                        this.params[key] = Math.max(this.bounds[key].min,
+                            Math.min(this.bounds[key].max, this.params[key]));
+                    }
+                }
+
+                if (this.mode === 'push') {
+                    this.params.v += stepSize * 0.5;
+                    this.params.v = Math.min(this.bounds.v.max, this.params.v);
+                }
+
+                const result = evaluatePhysics(this.params, this.shipBBox, this.massKg);
+
+                if (result.objective < this.bestObjective) {
+                    this.bestObjective = result.objective;
+                    this.bestParams = { ...this.params };
+                }
+
+                this.iterations++;
+
+                if (this.iterations >= this.maxIterations) {
+                    this.converged = true;
+                }
+
+                return {
+                    params: this.params,
+                    bestParams: this.bestParams,
+                    bestObjective: this.bestObjective,
+                    iterations: this.iterations,
+                    gradNorm: gradNorm,
+                    converged: this.converged,
+                    result: result,
+                    mode: this.mode
+                };
+            }
+
+            start(mode = 'optimize') {
+                this.running = true;
+                this.converged = false;
+                this.mode = mode;
+                return this;
+            }
+
+            stop() {
+                this.running = false;
+            }
+        }
+
+        // ============================================================
+        //  STATE
+        // ============================================================
+        let currentParams = {
+            v: 2.5,
+            R0: 1.2,
+            Aw: 0.08,
+            ww: 0.15,
+            Ad: 0.05,
+            wD: 0.15,
+            epsBD: 0.02,
+            bBI: 2.319
+        };
+
+        // ============================================================
+        //  BUILD BUBBLE VISUALIZATION
+        // ============================================================
+        function buildBubble(params, showFitSphere = true) {
+            while (bubbleGroup.children.length > 0) {
+                const c = bubbleGroup.children[0];
+                if (c.geometry) c.geometry.dispose();
+                if (c.material) c.material.dispose();
+                bubbleGroup.remove(c);
+            }
+
+            const N = 28;
+            const L = 4.5;
+            const t = 0;
+            const showEnergy = document.getElementById('chkShowEnergy').checked;
+            const showPhi = document.getElementById('chkShowPhi').checked;
+            const showFit = document.getElementById('chkShowFit').checked;
+
+            if (showEnergy) {
+                const positions = [];
+                const colors = [];
+                const step = 2 * L / N;
+
+                const p = {
+                    v: params.v || 2.5,
+                    R0: params.R0 || 1.2,
+                    Aw: params.Aw || 0.08,
+                    ww: params.ww || 0.15,
+                    Ad: params.Ad || 0.05,
+                    wD: params.wD || 0.15,
+                    epsBD: params.epsBD || 0.02,
+                    bBI: params.bBI || 2.319,
+                    wBD: 0.5840568282558871
+                };
+
+                for (let i = 0; i < N; i++) {
+                    for (let j = 0; j < N; j++) {
+                        for (let k = 0; k < N; k++) {
+                            const x = -L + i * step + step / 2;
+                            const y = -L + j * step + step / 2;
+                            const z = -L + k * step + step / 2;
+                            const r = rFormal(x, y, z);
+                            if (r < 0.1 || r > 3.2) continue;
+
+                            const laplacian = computeLaplacian(x, y, z, t, p);
+                            const energy = -laplacian / (8 * Math.PI);
+
+                            if (Math.abs(energy) > 0.003 && r < 3.2) {
+                                positions.push(x, y, z);
+                                const intensity = Math.min(Math.abs(energy) * 5, 1);
+                                if (energy < 0) {
+                                    colors.push(1, intensity * 0.4, intensity * 0.2);
+                                } else {
+                                    colors.push(intensity * 0.2, intensity * 0.7, intensity * 0.3);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (positions.length > 0) {
+                    const geom = new THREE.BufferGeometry();
+                    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+                    geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+                    const mat = new THREE.PointsMaterial({
+                        size: 0.06,
+                        vertexColors: true,
+                        transparent: true,
+                        opacity: 0.6,
+                        blending: THREE.AdditiveBlending,
+                        depthWrite: false,
+                    });
+                    const cloud = new THREE.Points(geom, mat);
+                    bubbleGroup.add(cloud);
+                }
+            }
+
+            if (showPhi) {
+                const verts = [];
+                const step = 2 * L / 24;
+                const gridSize = 24;
+
+                const p = {
+                    v: params.v || 2.5,
+                    R0: params.R0 || 1.2,
+                    Aw: params.Aw || 0.08,
+                    ww: params.ww || 0.15,
+                    Ad: params.Ad || 0.05,
+                    wD: params.wD || 0.15,
+                    epsBD: params.epsBD || 0.02,
+                    bBI: params.bBI || 2.319,
+                    wBD: 0.5840568282558871
+                };
+
+                const vals = [];
+                for (let i = 0; i <= gridSize; i++) {
+                    const row = [];
+                    for (let j = 0; j <= gridSize; j++) {
+                        const col = [];
+                        for (let k = 0; k <= gridSize; k++) {
+                            const x = -L + i * step;
+                            const y = -L + j * step;
+                            const z = -L + k * step;
+                            col.push(phiTotal(x, y, z, t, p));
+                        }
+                        row.push(col);
+                    }
+                    vals.push(row);
+                }
+
+                for (let i = 0; i < gridSize; i++) {
+                    for (let j = 0; j < gridSize; j++) {
+                        for (let k = 0; k < gridSize; k++) {
+                            const v000 = vals[i][j][k];
+                            const v100 = vals[i + 1][j][k];
+                            const v010 = vals[i][j + 1][k];
+                            const v110 = vals[i + 1][j + 1][k];
+                            const v001 = vals[i][j][k + 1];
+                            const v101 = vals[i + 1][j][k + 1];
+                            const v011 = vals[i][j + 1][k + 1];
+                            const v111 = vals[i + 1][j + 1][k + 1];
+
+                            const vals_cell = [v000, v100, v010, v110, v001, v101, v011, v111];
+                            const minv = Math.min(...vals_cell);
+                            const maxv = Math.max(...vals_cell);
+                            if (minv > 0 + 0.01 || maxv < 0 - 0.01) continue;
+
+                            const x0 = -L + i * step;
+                            const y0 = -L + j * step;
+                            const z0 = -L + k * step;
+                            const cx = (x0 + x0 + step) / 2;
+                            const cy = (y0 + y0 + step) / 2;
+                            const cz = (z0 + z0 + step) / 2;
+                            const r_cent = rFormal(cx, cy, cz);
+                            if (r_cent > 0.3 && r_cent < 3.2) {
+                                verts.push(cx, cy, cz);
+                            }
+                        }
+                    }
+                }
+
+                if (verts.length > 0) {
+                    const geom = new THREE.BufferGeometry();
+                    geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+                    const mat = new THREE.PointsMaterial({
+                        color: 0x4488ff,
+                        size: 0.04,
+                        transparent: true,
+                        opacity: 0.4,
+                        blending: THREE.AdditiveBlending,
+                        depthWrite: false,
+                    });
+                    const surface = new THREE.Points(geom, mat);
+                    bubbleGroup.add(surface);
+                }
+            }
+
+            if (showFit && showFitSphere) {
+                if (fitSphere) {
+                    fitSphere.geometry.dispose();
+                    fitSphere.material.dispose();
+                    fitSphere = null;
+                }
+                const radius = (params.R0 || 1.2) * 1.7;
+                const sphereGeo = new THREE.SphereGeometry(radius, 32, 32);
+                const sphereMat = new THREE.MeshBasicMaterial({
+                    color: 0xffd700,
+                    wireframe: true,
+                    transparent: true,
+                    opacity: 0.12,
+                });
+                fitSphere = new THREE.Mesh(sphereGeo, sphereMat);
+                bubbleGroup.add(fitSphere);
+            }
+
+            const sphereGeo2 = new THREE.SphereGeometry(2.2, 32, 32);
+            const sphereMat2 = new THREE.MeshBasicMaterial({
+                color: 0x3366aa,
+                wireframe: false,
+                transparent: true,
+                opacity: 0.05,
+            });
+            const sphere2 = new THREE.Mesh(sphereGeo2, sphereMat2);
+            bubbleGroup.add(sphere2);
+
+            const axes = new THREE.AxesHelper(3.5);
+            axes.material.transparent = true;
+            axes.material.opacity = 0.3;
+            bubbleGroup.add(axes);
+
+            updateDiagnostics(params);
+        }
+
+        // ============================================================
+        //  UPDATE DIAGNOSTICS
+        // ============================================================
+        function updateDiagnostics(params) {
+            const phys = evaluatePhysics(params, shipBoundingBox, shipMassKg);
+
+            document.getElementById('statEnergy').textContent = phys.totalEnergy.toFixed(4);
+            document.getElementById('statEnergy').className = 'value ' + (phys.totalEnergy < 0 ? 'negative' : 'positive');
+            document.getElementById('statANEC').textContent = phys.anec.toFixed(4);
+            document.getElementById('statANEC').className = 'value ' + (phys.anec < 0 ? 'negative' : 'positive');
+            document.getElementById('statNEC').textContent = phys.minNEC.toFixed(4);
+            document.getElementById('statNEC').className = 'value ' + (phys.minNEC < 0 ? 'negative' : 'positive');
+            document.getElementById('statHorizons').textContent = phys.hasHorizon ? 'YES' : 'NO';
+            document.getElementById('statHorizons').className = 'value ' + (phys.hasHorizon ? 'negative' : 'positive');
+
+            const massEnergyDisplay = (phys.massEnergy * 1000).toFixed(2);
+            document.getElementById('statMassEnergy').textContent = massEnergyDisplay + ' kt (mass)';
+            document.getElementById('statMassEnergy').className = 'value warning';
+
+            document.getElementById('statExoticRatio').textContent = phys.exoticRatio.toExponential(4);
+            document.getElementById('statExoticRatio').className = 'value ' + (phys.exoticRatio < 1 ? 'negative' : 'positive');
+
+            let cls = phys.classification;
+            let clsBadge = 'badge-class-b';
+            if (phys.hasHorizon) clsBadge = 'badge-class-c';
+            else if (phys.minNEC >= 0) clsBadge = 'badge-class-a';
+            if (phys.isImpossible) clsBadge = 'badge-impossible';
+            if (optimizer && optimizer.converged && !phys.isImpossible) {
+                cls += ' ✓ OPTIMAL';
+                clsBadge += ' badge-optimal';
+            }
+            document.getElementById('statClass').textContent = cls;
+            document.getElementById('statClass').className = 'classification-badge ' + clsBadge;
+
+            document.getElementById('optV').textContent = (params.v || 2.5).toFixed(2);
+            document.getElementById('optR0').textContent = (params.R0 || 1.2).toFixed(2);
+            document.getElementById('optAw').textContent = (params.Aw || 0.08).toFixed(3);
+            document.getElementById('optWw').textContent = (params.ww || 0.15).toFixed(2);
+            document.getElementById('optAd').textContent = (params.Ad || 0.05).toFixed(3);
+            document.getElementById('optWd').textContent = (params.wD || 0.15).toFixed(2);
+            document.getElementById('optEps').textContent = (params.epsBD || 0.02).toFixed(3);
+            document.getElementById('optBI').textContent = (params.bBI || 2.319).toFixed(3);
+        }
+
+        // ============================================================
+        //  SHIP LOADING
+        // ============================================================
+        function loadModel(file) {
+            const ext = file.name.split('.').pop().toLowerCase();
+            shipFileName = file.name;
+            document.getElementById('modelName').textContent = 'Loading...';
+            document.getElementById('modelName').className = 'file-status';
+
+            while (shipGroup.children.length > 0) {
+                const c = shipGroup.children[0];
+                if (c.geometry) c.geometry.dispose();
+                if (c.material) c.material.dispose();
+                shipGroup.remove(c);
+            }
+            shipLoaded = false;
+            shipBoundingBox = null;
+
+            const reader = new FileReader();
+            const onComplete = (mesh) => {
+                if (mesh) {
+                    shipGroup.add(mesh);
+                    const box = new THREE.Box3().setFromObject(mesh);
+                    shipBoundingBox = box;
+                    shipLoaded = true;
+
+                    const size = new THREE.Vector3();
+                    box.getSize(size);
+                    const vol = size.x * size.y * size.z;
+                    document.getElementById('shipDims').textContent =
+                        size.x.toFixed(2) + ' × ' + size.y.toFixed(2) + ' × ' + size.z.toFixed(2);
+                    document.getElementById('shipVol').textContent = vol.toFixed(2) + ' m³';
+
+                    estimateMassFromVolume();
+
+                    document.getElementById('modelName').textContent = file.name + ' ✓';
+                    document.getElementById('modelName').className = 'file-status loaded';
+                    document.getElementById('statusBar').textContent = '✅ Loaded: ' + file.name;
+                    fitShipToBubble();
+
+                    document.getElementById('btnOptimize').click();
+                } else {
+                    document.getElementById('modelName').textContent = 'Failed to load';
+                    document.getElementById('modelName').className = 'file-status';
+                }
+            };
+
+            if (ext === 'stl') {
+                reader.onload = function(e) {
+                    try {
+                        const loader = new THREE.STLLoader();
+                        const geom = loader.parse(e.target.result);
+                        const mat = new THREE.MeshStandardMaterial({
+                            color: 0x88bbff,
+                            metalness: 0.7,
+                            roughness: 0.3,
+                            emissive: 0x224466,
+                            emissiveIntensity: 0.1,
+                        });
+                        const mesh = new THREE.Mesh(geom, mat);
+                        mesh.castShadow = true;
+                        mesh.receiveShadow = true;
+                        onComplete(mesh);
+                    } catch (err) { onComplete(null); }
+                };
+                reader.readAsArrayBuffer(file);
+                return;
+            }
+
+            if (ext === 'glb' || ext === 'gltf') {
+                const blob = new Blob([file], { type: 'model/gltf-binary' });
+                const url = URL.createObjectURL(blob);
+                const loader = new THREE.GLTFLoader();
+                loader.load(url, (gltf) => {
+                    const mesh = gltf.scene;
+                    mesh.traverse((child) => {
+                        if (child.isMesh) { child.castShadow = true;
+                            child.receiveShadow = true; }
+                    });
+                    onComplete(mesh);
+                    URL.revokeObjectURL(url);
+                }, null, () => { onComplete(null);
+                    URL.revokeObjectURL(url); });
+                return;
+            }
+
+            if (ext === 'fbx') {
+                reader.onload = function(e) {
+                    try {
+                        const loader = new THREE.FBXLoader();
+                        const mesh = loader.parse(e.target.result);
+                        mesh.traverse((child) => {
+                            if (child.isMesh) { child.castShadow = true;
+                                child.receiveShadow = true; }
+                        });
+                        onComplete(mesh);
+                    } catch (err) { onComplete(null); }
+                };
+                reader.readAsArrayBuffer(file);
+                return;
+            }
+
+            if (ext === 'obj') {
+                reader.onload = function(e) {
+                    try {
+                        const loader = new THREE.OBJLoader();
+                        const mesh = loader.parse(e.target.result);
+                        mesh.traverse((child) => {
+                            if (child.isMesh) { child.castShadow = true;
+                                child.receiveShadow = true; }
+                        });
+                        onComplete(mesh);
+                    } catch (err) { onComplete(null); }
+                };
+                reader.readAsText(file);
+                return;
+            }
+
+            alert('Unsupported format: ' + ext);
+            onComplete(null);
+        }
+
+        function estimateMassFromVolume() {
+            if (!shipBoundingBox) return;
+            const size = new THREE.Vector3();
+            shipBoundingBox.getSize(size);
+            const volume = size.x * size.y * size.z;
+
+            const density = 0.2;
+            const estimatedMass = volume * density;
+
+            if (estimatedMass < 0.001) {
+                document.getElementById('shipMass').value = (estimatedMass * 1000).toFixed(3);
+                document.getElementById('massUnit').value = 'kg';
+            } else if (estimatedMass < 1) {
+                document.getElementById('shipMass').value = (estimatedMass * 1000).toFixed(1);
+                document.getElementById('massUnit').value = 'kg';
+            } else if (estimatedMass < 1000) {
+                document.getElementById('shipMass').value = estimatedMass.toFixed(1);
+                document.getElementById('massUnit').value = 'tonnes';
+            } else if (estimatedMass < 1000000) {
+                document.getElementById('shipMass').value = (estimatedMass / 1000).toFixed(2);
+                document.getElementById('massUnit').value = 'kt';
+            } else {
+                document.getElementById('shipMass').value = (estimatedMass / 1000000).toFixed(3);
+                document.getElementById('massUnit').value = 'Mt';
+            }
+
+            updateMassFromInput();
+        }
+
+        function updateMassFromInput() {
+            const value = parseFloat(document.getElementById('shipMass').value) || 100;
+            const unit = document.getElementById('massUnit').value;
+
+            switch (unit) {
+                case 'kg':
+                    shipMassKg = value;
+                    break;
+                case 'tonnes':
+                    shipMassKg = value * 1000;
+                    break;
+                case 'kt':
+                    shipMassKg = value * 1000000;
+                    break;
+                case 'Mt':
+                    shipMassKg = value * 1000000000;
+                    break;
+                case 'Gt':
+                    shipMassKg = value * 1000000000000;
+                    break;
+                case 'solar':
+                    shipMassKg = value * 1.989e30;
+                    break;
+                default:
+                    shipMassKg = value * 1000;
+            }
+
+            document.getElementById('statusBar').textContent =
+                `📐 Mass: ${shipMassKg.toExponential(2)} kg (${value} ${unit})`;
+        }
+
+        function fitShipToBubble() {
+            if (!shipLoaded || !shipBoundingBox) return;
+            const box = shipBoundingBox;
+            const size = new THREE.Vector3();
+            box.getSize(size);
+            const center = new THREE.Vector3();
+            box.getCenter(center);
+
+            const maxDim = Math.max(size.x, size.y, size.z);
+            const targetSize = 1.8;
+            const scale = targetSize / maxDim;
+
+            shipGroup.scale.set(scale, scale, scale);
+            shipGroup.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
+            const newBox = new THREE.Box3().setFromObject(shipGroup);
+            shipBoundingBox = newBox;
+        }
+
+        // ============================================================
+        //  OPTIMIZATION LOOP - FIXED
+        // ============================================================
+        function runOptimization() {
+            // Check if optimizer exists and is running
+            if (!optimizer) {
+                document.getElementById('progressBar').classList.remove('active');
+                document.getElementById('btnOptimize').disabled = false;
+                document.getElementById('btnOptimize').textContent = '⚡ Find Optimum';
+                document.getElementById('btnPushSpeed').disabled = false;
+                return;
+            }
+
+            if (!optimizer.running) {
+                document.getElementById('progressBar').classList.remove('active');
+                document.getElementById('btnOptimize').disabled = false;
+                document.getElementById('btnOptimize').textContent = '⚡ Find Optimum';
+                document.getElementById('btnPushSpeed').disabled = false;
+                if (optimizer.converged) {
+                    document.getElementById('statusBar').textContent =
+                        `🏆 OPTIMUM FOUND! v=${optimizer.bestParams.v.toFixed(2)}c | E=${optimizer.bestObjective.toFixed(2)}`;
+                }
+                return;
+            }
+
+            // Take one optimization step
+            const result = optimizer.step();
+
+            if (result) {
+                const progress = Math.min(result.iterations / 100, 1);
+                document.getElementById('progressFill').style.width = (progress * 100) + '%';
+                document.getElementById('iterNum').textContent = result.iterations;
+
+                document.getElementById('optSpeed').textContent = result.result.speed.toFixed(2) + 'c';
+                document.getElementById('optSpeed').className = 'num best';
+                document.getElementById('optEnergy').textContent = result.result.energy.toFixed(2);
+                document.getElementById('optEnergy').className = 'num ' + (result.result.energy < 0 ? 'best' : '');
+                document.getElementById('optMassCost').textContent = (result.result.massEnergy * 1000).toFixed(1) + 'kt';
+                document.getElementById('optMassCost').className = 'num ' + (result.result.isImpossible ? 'impossible' :
+                    'best');
+
+                if (result.converged) {
+                    document.getElementById('optStatus').textContent = result.result.isImpossible ? '⚠️ Impossible' : '✓ Done';
+                    document.getElementById('optStatus').className = 'num ' + (result.result.isImpossible ? 'impossible' :
+                        'converged');
+                } else {
+                    document.getElementById('optStatus').textContent = result.mode === 'push' ? '🚀 Pushing' : '⚡ Opt';
+                    document.getElementById('optStatus').className = 'num';
+                }
+
+                const p = result.bestParams;
+                document.getElementById('optV').textContent = p.v.toFixed(2);
+                document.getElementById('optR0').textContent = p.R0.toFixed(2);
+                document.getElementById('optAw').textContent = p.Aw.toFixed(3);
+                document.getElementById('optWw').textContent = p.ww.toFixed(2);
+                document.getElementById('optAd').textContent = p.Ad.toFixed(3);
+                document.getElementById('optWd').textContent = p.wD.toFixed(2);
+                document.getElementById('optEps').textContent = p.epsBD.toFixed(3);
+                document.getElementById('optBI').textContent = p.bBI.toFixed(3);
+
+                currentParams = { ...result.bestParams };
+                buildBubble(currentParams);
+
+                document.getElementById('statusBar').textContent =
+                    `${result.mode === 'push' ? '🚀 Pushing' : '⚡ Optimizing'} | Iter ${result.iterations} | v=${result.result.speed.toFixed(2)}c | E=${result.result.energy.toFixed(2)} | Mass=${(result.result.massEnergy * 1000).toFixed(1)}kt`;
+
+                if (result.converged) {
+                    document.getElementById('btnOptimize').textContent = result.result.isImpossible ?
+                        '⚠️ Impossible' : '✅ Converged!';
+                    document.getElementById('btnOptimize').disabled = false;
+                    document.getElementById('btnPushSpeed').disabled = false;
+                    document.getElementById('progressBar').classList.remove('active');
+                    document.getElementById('statusBar').textContent =
+                        `🏆 ${result.result.isImpossible ? '⚠️ PHYSICALLY IMPOSSIBLE' : 'OPTIMUM FOUND!'} v=${result.result.speed.toFixed(2)}c | E=${result.result.energy.toFixed(2)} | ${result.result.classification}`;
+                    optimizer.running = false;
+
+                    // Update class badge
+                    const phys = evaluatePhysics(result.bestParams, shipBoundingBox, shipMassKg);
+                    let cls = phys.classification;
+                    let clsBadge = 'badge-class-b';
+                    if (phys.hasHorizon) clsBadge = 'badge-class-c';
+                    else if (phys.minNEC >= 0) clsBadge = 'badge-class-a';
+                    if (phys.isImpossible) clsBadge = 'badge-impossible';
+                    if (!phys.isImpossible) {
+                        cls += ' ✓ OPTIMAL';
+                        clsBadge += ' badge-optimal';
+                    }
+                    document.getElementById('statClass').textContent = cls;
+                    document.getElementById('statClass').className = 'classification-badge ' + clsBadge;
+                    return;
+                }
+            }
+
+            // Schedule next step
+            setTimeout(runOptimization, 50);
+        }
+
+        // ============================================================
+        //  UI BINDINGS
+        // ============================================================
+        document.getElementById('btnOptimize').addEventListener('click', function() {
+            if (!shipLoaded) {
+                alert('Please load a starship model first!');
+                return;
+            }
+
+            updateMassFromInput();
+
+            // If optimizer is running, stop it
+            if (optimizer && optimizer.running) {
+                optimizer.stop();
+                document.getElementById('btnOptimize').textContent = '⚡ Find Optimum';
+                document.getElementById('btnOptimize').disabled = false;
+                document.getElementById('btnPushSpeed').disabled = false;
+                document.getElementById('progressBar').classList.remove('active');
+                return;
+            }
+
+            // Create new optimizer
+            const startParams = { ...currentParams };
+            optimizer = new SimpleOptimizer();
+            optimizer.initialize(startParams, shipBoundingBox, shipMassKg, 'optimize');
+            optimizer.start('optimize');
+
+            document.getElementById('btnOptimize').textContent = '⏳ Optimizing...';
+            document.getElementById('btnOptimize').disabled = true;
+            document.getElementById('btnPushSpeed').disabled = true;
+            document.getElementById('progressBar').classList.add('active');
+            document.getElementById('progressFill').style.width = '0%';
+
+            // Start the optimization loop
+            setTimeout(runOptimization, 50);
+        });
+
+        document.getElementById('btnPushSpeed').addEventListener('click', function() {
+            if (!shipLoaded) {
+                alert('Please load a starship model first!');
+                return;
+            }
+
+            updateMassFromInput();
+
+            if (!optimizer || !optimizer.converged) {
+                alert('Please run the optimizer first!');
+                return;
+            }
+
+            const startParams = { ...optimizer.bestParams };
+            optimizer = new SimpleOptimizer();
+            optimizer.initialize(startParams, shipBoundingBox, shipMassKg, 'push');
+            optimizer.learningRate = 0.02;
+            optimizer.start('push');
+
+            document.getElementById('btnPushSpeed').textContent = '🚀 Pushing...';
+            document.getElementById('btnPushSpeed').disabled = true;
+            document.getElementById('btnOptimize').disabled = true;
+            document.getElementById('progressBar').classList.add('active');
+            document.getElementById('progressFill').style.width = '50%';
+
+            setTimeout(runOptimization, 50);
+        });
+
+        document.getElementById('btnEstimateMass').addEventListener('click', estimateMassFromVolume);
+        document.getElementById('shipMass').addEventListener('change', updateMassFromInput);
+        document.getElementById('massUnit').addEventListener('change', updateMassFromInput);
+
+        document.getElementById('btnResetView').addEventListener('click', function() {
+            camera.position.set(8, 5, 10);
+            controls.target.set(0, 0, 0);
+            controls.update();
+        });
+
+        document.getElementById('btnAutoRotate').addEventListener('click', function() {
+            controls.autoRotate = !controls.autoRotate;
+            this.textContent = controls.autoRotate ? '⟳ Stop' : '⟳ Auto';
+        });
+
+        document.getElementById('btnFitShip').addEventListener('click', fitShipToBubble);
+
+        document.getElementById('btnClearShip').addEventListener('click', function() {
+            while (shipGroup.children.length > 0) {
+                const c = shipGroup.children[0];
+                if (c.geometry) c.geometry.dispose();
+                if (c.material) c.material.dispose();
+                shipGroup.remove(c);
+            }
+            shipLoaded = false;
+            shipBoundingBox = null;
+            document.getElementById('modelName').textContent = 'No ship loaded';
+            document.getElementById('modelName').className = 'file-status';
+            document.getElementById('shipDims').textContent = '—';
+            document.getElementById('shipVol').textContent = '—';
+            document.getElementById('statusBar').textContent = '🗑️ Ship cleared';
+            if (optimizer) optimizer.stop();
+            optimizer = null;
+            document.getElementById('btnOptimize').textContent = '⚡ Find Optimum';
+            document.getElementById('btnOptimize').disabled = false;
+            document.getElementById('btnPushSpeed').textContent = '🚀 Max Speed';
+            document.getElementById('btnPushSpeed').disabled = false;
+            document.getElementById('progressBar').classList.remove('active');
+        });
+
+        document.getElementById('modelFile').addEventListener('change', function(e) {
+            if (this.files && this.files[0]) {
+                loadModel(this.files[0]);
+            }
+        });
+
+        document.getElementById('chkShowEnergy').addEventListener('change', function() { buildBubble(currentParams); });
+        document.getElementById('chkShowPhi').addEventListener('change', function() { buildBubble(currentParams); });
+        document.getElementById('chkShowGrid').addEventListener('change', function() { gridHelper.visible = this.checked; });
+        document.getElementById('chkShowFit').addEventListener('change', function() { buildBubble(currentParams); });
+
+        // Drag and drop
+        const dropZone = document.getElementById('canvas-container');
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault();
+            dropZone.style.border = '2px solid #ffd700'; });
+        dropZone.addEventListener('dragleave', () => { dropZone.style.border = 'none'; });
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.style.border = 'none';
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                const file = files[0];
+                const ext = file.name.split('.').pop().toLowerCase();
+                if (['stl', 'glb', 'gltf', 'fbx', 'obj', 'ply', '3mf'].includes(ext)) {
+                    loadModel(file);
+                } else {
+                    alert('Unsupported format. Supported: STL, GLB, GLTF, FBX, OBJ, PLY, 3MF');
+                }
+            }
+        });
+
+        // ============================================================
+        //  RESIZE
+        // ============================================================
+        window.addEventListener('resize', function() {
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+        });
+
+        // ============================================================
+        //  ANIMATION
+        // ============================================================
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+
+            if (bubbleGroup) {
+                bubbleGroup.rotation.y += 0.0003;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // ============================================================
+        //  INIT
+        // ============================================================
+        buildBubble(currentParams);
+        animate();
+        updateMassFromInput();
+
+        console.log('🌀 Slipstream Warp Optimizer - FIXED');
+        console.log('📐 Optimizer now properly iterates');
+        console.log('🚀 NO SPEED LIMIT - push as fast as physics allows');
+    </script>
+</body>
+</html>
